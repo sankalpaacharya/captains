@@ -1,0 +1,1610 @@
+diff --git a/apps/web/package.json b/apps/web/package.json
+index 153c7bcd..5cfcbf69 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -24,6 +24,8 @@
+     "@clerk/electron": "catalog:",
+     "@clerk/react": "catalog:",
+     "@daypicker/react": "^10.0.1",
++    "@dicebear/core": "^9.4.3",
++    "@dicebear/micah": "^9.4.3",
+     "@dnd-kit/core": "^6.3.1",
+     "@dnd-kit/modifiers": "^9.0.0",
+     "@dnd-kit/sortable": "^10.0.0",
+diff --git a/apps/web/src/components/CommandPalette.composition.browser.test.tsx b/apps/web/src/components/CommandPalette.composition.browser.test.tsx
+index 17fbb083..97566353 100644
+--- a/apps/web/src/components/CommandPalette.composition.browser.test.tsx
++++ b/apps/web/src/components/CommandPalette.composition.browser.test.tsx
+@@ -66,6 +66,7 @@ vi.mock("../hooks/useTheme", () => ({
+   useRenderedAppearance: () => "light",
+   useTheme: () => ({ theme: "t3-chat", resolvedTheme: "light", appearanceMode: "light" }),
+ }));
++vi.mock("./captains/useCaptainProjects", () => ({ useCaptainProjects: () => [] }));
+ vi.mock("../hooks/useCustomThemes", () => ({ useCustomThemes: () => [] }));
+ vi.mock("../hooks/useEnvironmentTheme", () => ({ useEnvironmentThemeDefinitions: () => [] }));
+ vi.mock("../hooks/useSettings", async (original) => ({
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 7bc33887..673b7053 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -1,6 +1,8 @@
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { msg, T, useGT, useMessages, Var } from "gt-react";
+ import { type MessageResolver } from "../i18n/messages";
++import { openCaptainDialog } from "./captains/captainDialogStore";
++import { useCaptainProjects } from "./captains/useCaptainProjects";
+ import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
+ import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
+ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+@@ -84,6 +86,7 @@ import {
+   PinIcon,
+   PinOffIcon,
+   PlugIcon,
++  ShipWheelIcon,
+   SquarePenIcon,
+   TextSearchIcon,
+   UserPlusIcon,
+@@ -971,6 +974,7 @@ function OpenCommandPaletteDialog(props: {
+     currentProjectEnvironmentId,
+     currentProjectId,
+   );
++  const canCreateCaptain = useCaptainProjects().length > 0;
+   const currentProjectCwd = currentProject?.workspaceRoot ?? null;
+   const currentThreadActionItems = useCommandPaletteThreadActions({
+     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+@@ -1647,6 +1651,21 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
++  if (canCreateCaptain) {
++    actionItems.push({
++      kind: "action",
++      value: "action:new-captain",
++      searchTerms: ["new captain", "create captain", "crew", "delegate", "long-lived"],
++      title: gt`New captain`,
++      icon: <ShipWheelIcon className={ITEM_ICON_CLASS} />,
++      run: async () => {
++        openCaptainDialog(
++          currentProject ? scopeProjectRef(currentProject.environmentId, currentProject.id) : null,
++        );
++      },
++    });
++  }
++
+   if (scratchTargetEnvironmentId !== null) {
+     actionItems.push({
+       kind: "action",
+diff --git a/apps/web/src/components/CommandPaletteThreadActions.tsx b/apps/web/src/components/CommandPaletteThreadActions.tsx
+index 185b5e45..2ea25996 100644
+--- a/apps/web/src/components/CommandPaletteThreadActions.tsx
++++ b/apps/web/src/components/CommandPaletteThreadActions.tsx
+@@ -19,6 +19,7 @@ import {
+   PinIcon,
+   PinOffIcon,
+   RefreshCwIcon,
++  ShipWheelIcon,
+   SquareArrowDownLeftIcon,
+   SquareArrowOutUpRightIcon,
+   TimerIcon,
+@@ -52,6 +53,7 @@ const ICONS: Record<string, LucideIcon> = {
+   pin: PinIcon,
+   "pin-off": PinOffIcon,
+   "refresh-cw": RefreshCwIcon,
++  "ship-wheel": ShipWheelIcon,
+   "square-arrow-down-left": SquareArrowDownLeftIcon,
+   "square-arrow-out-up-right": SquareArrowOutUpRightIcon,
+   timer: TimerIcon,
+diff --git a/apps/web/src/components/LazyRootDialogs.tsx b/apps/web/src/components/LazyRootDialogs.tsx
+index c49ac2d0..c0421ed4 100644
+--- a/apps/web/src/components/LazyRootDialogs.tsx
++++ b/apps/web/src/components/LazyRootDialogs.tsx
+@@ -1,6 +1,7 @@
+ import { useAtomValue } from "@effect/atom-react";
+ import { lazy, Suspense, useEffect } from "react";
+ 
++import { closeCaptainDialog, useCaptainDialogRequest } from "./captains/captainDialogStore";
+ import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
+ import { DialogWindow } from "./DialogWindow";
+ import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
+@@ -8,6 +9,9 @@ import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
+ const LazyCustomSnoozeDialog = lazy(() =>
+   import("./CustomSnoozeDialog").then((module) => ({ default: module.CustomSnoozeDialog })),
+ );
++const LazyCaptainDialog = lazy(() =>
++  import("./captains/CaptainDialog").then((module) => ({ default: module.CaptainDialog })),
++);
+ const LazyUseInAnotherAppDialog = lazy(() =>
+   import("./mcp/UseInAnotherAppDialog").then((module) => ({
+     default: module.UseInAnotherAppDialog,
+@@ -28,6 +32,19 @@ export function CustomSnoozeDialogHost() {
+   );
+ }
+ 
++/** Hosted once at the root, so the sidebar and Cmd-K open the same dialog. */
++export function CaptainDialogHost() {
++  const isOpen = useCaptainDialogRequest((state) => state.request !== null);
++  if (!isOpen) return null;
++  return (
++    <DialogWindow onWindowClosed={closeCaptainDialog}>
++      <Suspense fallback={null}>
++        <LazyCaptainDialog />
++      </Suspense>
++    </DialogWindow>
++  );
++}
++
+ /** Hosted once at the root, so Cmd-K and Settings can open it from anywhere. */
+ export function UseInAnotherAppDialogHost() {
+   const request = useAtomValue(mcpAppDialogRequestAtom);
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 17d771e7..73b3bfd2 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -2,7 +2,11 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+ import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+ import { attachSidebarTree } from "../lib/sidebarTree";
+-import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
++import {
++  isListedThreadLineage,
++  type EnvironmentId,
++  type ScopedProjectRef,
++} from "@t3tools/contracts";
+ import {
+   dropThreadContext,
+   endThreadContextDrag,
+@@ -118,6 +122,12 @@ import { readLocalApi } from "../localApi";
+ import { configuredHostedAppUrl } from "../hostedPairing";
+ import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+ import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
++import { SidebarCaptains } from "./captains/SidebarCaptains";
++import { openCaptainDialog } from "./captains/captainDialogStore";
++import { useCaptainActions } from "./captains/useCaptainActions";
++import { useCaptainProjects } from "./captains/useCaptainProjects";
++import { useShownCaptains } from "./captains/useShownCaptains";
++import { captainSeedOf, splitCaptains } from "@t3tools/client-runtime/state/captains";
+ import {
+   isSubfolderOfRepositoryGroup,
+   pickableProjectGroups,
+@@ -288,6 +298,7 @@ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+ import {
+   SidebarSearchResultRow,
+   SortableThreadRow,
++  ThreadRenameInput,
+   type SidebarProviderEntry,
+   type SidebarSweepAction,
+ } from "./sidebar/SidebarThreadRow";
+@@ -1065,6 +1076,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
+     reportFailure: false,
+   });
++  const { makeCaptain, removeCaptain } = useCaptainActions();
++  const canCreateCaptain = useCaptainProjects().length > 0;
+   const setThreadGroup = useOrchestrationCommand(threadEnvironment.setGroup, {
+     reportFailure: false,
+   });
+@@ -1253,6 +1266,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             ? asLaunchingThread(thread)
+             : thread,
+         );
++  // Captains list above the threads, whatever the project filter shows.
++  const { captains, others: uncaptainedThreads } = splitCaptains(listedThreads);
+   const routeRowThreadKey =
+     routeThreadRef === null
+       ? null
+@@ -1285,7 +1300,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     // An unsent draft's key names no thread, so it never scans the list.
+     findThread: (key) =>
+       key === routeRowThreadKey
+-        ? threads.find((candidate) => threadShellKey(candidate) === key)
++        ? uncaptainedThreads.find((candidate) => threadShellKey(candidate) === key)
+         : undefined,
+   });
+   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
+@@ -1468,7 +1483,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     inboxReturnAt,
+     workingShelfEnabled,
+     snoozeNow,
+-    searchableThreads,
++    searchableThreads: searchableListThreads,
+     settledVisibleCount,
+     settledCount,
+     olderSettledShelf,
+@@ -1500,7 +1515,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     serverConfigs,
+     connectedEnvironmentIds,
+     optimisticDrop,
+-    threads: listedThreads,
++    threads: uncaptainedThreads,
+     delegatedUnderParent,
+     routeRowThreadKey,
+     departingThreadKey,
+@@ -1514,6 +1529,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+   });
+ 
++  const searchableThreads =
++    captains.length === 0 ? searchableListThreads : [...captains, ...searchableListThreads];
+   const setThreadGroups = useSetThreadGroups();
+   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
+     useSidebarOutlines({
+@@ -1651,7 +1668,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   // Search hides them, so they drop out while it is open.
+   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
+   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
+-  const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
++  const { captainsExpanded, toggleCaptains, shownCaptains } = useShownCaptains(
++    captains,
++    routeRowThreadKey,
++  );
++  const shownCaptainsRef = useRef(shownCaptains);
++  const captainKeys = shownCaptains.map(threadShellKey);
++  const orderedRowKeys = [
++    ...draftIdByRowKey.keys(),
++    ...(showThreadList ? captainKeys : []),
++    ...orderedThreadKeys,
++  ];
+   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
+   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
+ 
+@@ -1863,7 +1890,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     };
+     const onNextKey = (keyEvent: KeyboardEvent) => {
+       disarm();
+-      const thread = threadByKeyRef.current.get(threadKey);
++      const thread =
++        threadByKeyRef.current.get(threadKey) ??
++        shownCaptainsRef.current.find((captain) => threadShellKey(captain) === threadKey);
+       if (keyEvent.key !== "F2" || keyEvent.defaultPrevented || !thread) return;
+       // Focus may be back in a terminal, which must not also send F2 to its program.
+       keyEvent.preventDefault();
+@@ -1882,8 +1911,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     wrap = true,
+   ): (() => void) | null => {
+     if (readRouteThreadKey(router) !== threadKey) return null;
+-    const shell = threadByKeyRef.current.get(threadKey);
+-    const orderedKeys = orderedThreadKeysRef.current;
++    const captainThreads = shownCaptainsRef.current;
++    const threadOf = (key: string) =>
++      threadByKeyRef.current.get(key) ??
++      captainThreads.find((captain) => threadShellKey(captain) === key);
++    const shell = threadOf(threadKey);
++    // Work moves on from a captain to the next one, but never wraps from the threads to a captain.
++    const captainOrder = captainThreads.map(threadShellKey);
++    const orderedKeys = captainOrder.includes(threadKey)
++      ? [...captainOrder, ...orderedThreadKeysRef.current]
++      : orderedThreadKeysRef.current;
+     const settledKeys = settledThreadKeysRef.current;
+     const snoozedKeys = snoozedThreadKeysRef.current;
+     const anchorKey = routeThreadKey === threadKey ? routeRowThreadKey : null;
+@@ -1895,7 +1932,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             ...orderedKeys.slice(currentIndex + 1),
+             ...(wrap ? orderedKeys.slice(0, currentIndex) : []),
+           ].flatMap((key) => {
+-            const thread = threadByKeyRef.current.get(key);
++            const thread = threadOf(key);
+             return thread &&
+               !settledKeys.has(key) &&
+               !snoozedKeys.has(key) &&
+@@ -2217,6 +2254,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     projectGroupsRef.current = projectGroups;
+     orderedThreadKeysRef.current = orderedThreadKeys;
+     threadByKeyRef.current = threadByKey;
++    shownCaptainsRef.current = shownCaptains;
+     settledThreadKeysRef.current = settledThreadKeys;
+     snoozedThreadKeysRef.current = snoozedThreadKeys;
+     sectionByThreadKeyRef.current = sectionByThreadKey;
+@@ -2459,7 +2497,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     !hasProjectFolders &&
+     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
+       0 &&
+-    (settledCount === 0 || scopedProjectGroups.length > 0);
++    (settledCount + captains.length === 0 || scopedProjectGroups.length > 0);
+   const showEmptyState = useComposerDraftStore(
+     (store) =>
+       canShowEmptyState &&
+@@ -3369,9 +3407,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+           projectByKey.get(`${thread.environmentId}:${thread.projectId}`)?.workspaceRoot ??
+           null;
+         const configLoaded = serverConfigs.has(thread.environmentId);
++        const isCaptain = isListedThreadLineage(thread.lineage)
++          ? captainSeedOf(thread) !== null
++          : null;
+         const isRegeneratingTitle = thread.titleRegeneration != null;
+-        const isSettled = settledThreadKeysRef.current.has(threadKey);
+-        const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
++        // The shelves leave captains out, so read a captain's own state.
++        const isSettled = isCaptain
++          ? thread.settledOverride === "settled"
++          : settledThreadKeysRef.current.has(threadKey);
++        const isSnoozed = isCaptain
++          ? effectiveSnoozed(thread, { now: new Date().toISOString() })
++          : snoozedThreadKeysRef.current.has(threadKey);
+         const isPinned = thread.pinnedAt != null;
+         const snoozePresets = resolveSnoozePresets(
+           new Date(),
+@@ -3405,7 +3451,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                   canShareWithGuestAtom(threadRef.environmentId),
+                 ),
+                 canMoveWorkspace: canMoveThreadWorkspace(thread),
++                // A captain's notes stay on its machine, and the move would drop its tag.
+                 canContinueElsewhere:
++                  !isCaptain &&
+                   threadCanStartHandoff(thread.handoff) &&
+                   readCanMoveThreads(threadRef.environmentId),
+                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+@@ -3416,10 +3464,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                 ...(threadKey === routeThreadKey
+                   ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
+                   : {}),
++                isCaptain,
++                // A captain has a place of its own, so a shelf only offers its way out.
+                 supports: {
+-                  settlement: configLoaded,
+-                  snooze: configLoaded,
+-                  pinning: configLoaded,
++                  settlement: configLoaded && (!isCaptain || isSettled),
++                  snooze: configLoaded && (!isCaptain || isSnoozed),
++                  pinning: configLoaded && (!isCaptain || isPinned),
+                   titleRegeneration: configLoaded,
+                 },
+                 snoozePresets,
+@@ -3501,6 +3551,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+           case "rename":
+             startThreadRename(threadRef, thread.title);
+             return;
++          case "make-captain":
++            void makeCaptain(thread);
++            return;
++          case "remove-captain":
++            void removeCaptain(thread);
++            return;
+           case "share-guest":
+             openGuestShareDialog(threadRef);
+             return;
+@@ -3637,7 +3693,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       const navigateToRowKey = (targetRowKey: string | null) => {
+         if (!targetRowKey) return false;
+         const targetDraftId = draftIdByRowKey.get(targetRowKey);
+-        const targetThread = threadByKey.get(targetRowKey);
++        const targetThread =
++          threadByKey.get(targetRowKey) ??
++          shownCaptains.find((captain) => threadShellKey(captain) === targetRowKey);
+         if (targetDraftId === undefined && !targetThread) return false;
+         event.preventDefault();
+         event.stopPropagation();
+@@ -3681,6 +3739,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     orderedRowKeys,
+     routeRowKey,
+     routeThreadRef,
++    shownCaptains,
+     threadByKey,
+   ]);
+ 
+@@ -4021,6 +4080,43 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+               )}
+             </div>
+           ) : null}
++          {showThreadList ? (
++            <SidebarCaptains
++              count={captains.length}
++              shown={shownCaptains}
++              expanded={captainsExpanded}
++              onToggle={toggleCaptains}
++              revealRef={revealActiveRow}
++              jumpLabelByKey={showJumpHints ? jumpLabelByKey : null}
++              activeThreadKey={routeRowThreadKey}
++              renamingThreadKey={renamingThreadKey}
++              renameInput={
++                renamingThreadRef === null ? null : (
++                  <ThreadRenameInput
++                    title={renamingTitle}
++                    onTitleChange={setRenamingTitle}
++                    onCommit={() => commitThreadRename(renamingThreadRef, renamingTitle)}
++                    onCancel={cancelThreadRename}
++                    className="min-w-0 flex-1"
++                  />
++                )
++              }
++              onNew={
++                canCreateCaptain
++                  ? () => {
++                      if (isMobile) setOpenMobile(false);
++                      openCaptainDialog(
++                        viewed
++                          ? scopeProjectRef(viewed.environmentId, viewed.projectId)
++                          : (scopedProjectRefs[0] ?? null),
++                      );
++                    }
++                  : null
++              }
++              onOpen={navigateToThread}
++              onContextMenu={handleThreadContextMenu}
++            />
++          ) : null}
+           {showThreadList ? (
+             <DndContext
+               sensors={dndSensors}
+diff --git a/apps/web/src/components/chat/useThreadLifecycle.tsx b/apps/web/src/components/chat/useThreadLifecycle.tsx
+index 1ace3a5e..67b4478c 100644
+--- a/apps/web/src/components/chat/useThreadLifecycle.tsx
++++ b/apps/web/src/components/chat/useThreadLifecycle.tsx
+@@ -4,6 +4,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
+ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
++import { captainSeedOf } from "@t3tools/client-runtime/state/captains";
+ import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+ import type { Dispatch } from "react";
+ import type { ComposerThreadTarget } from "../../composerDraftStore";
+@@ -757,6 +758,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+         void handleUnsettleActiveThread();
+         return;
+       }
++      // A captain has a place of its own and never settles.
++      if (captainSeedOf(activeThreadShell) !== null) return;
+       if (settleAndAdvance(activeThreadRef)) return;
+       void settleThread(activeThreadRef).then(
+         toastThreadActionFailure(messages(msg("Failed to settle thread"))),
+@@ -774,6 +777,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
+       }
+       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+       if (event.repeat || !activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
++      if (!activeThreadPinned && captainSeedOf(activeThreadShell) !== null) return;
+       void (
+         activeThreadPinned ? confirmAndUnpinThread(activeThreadRef) : pinThread(activeThreadRef)
+       ).then(
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 53bbfbed..5390b025 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -955,7 +955,7 @@ type SidebarThreadRowProps = {
+ };
+ 
+ // Mounted only while renaming, so each rename starts uncommitted.
+-function ThreadRenameInput(props: {
++export function ThreadRenameInput(props: {
+   title: string;
+   onTitleChange: (title: string) => void;
+   onCommit: () => void;
+diff --git a/apps/web/src/components/threadActionMenu.logic.test.ts b/apps/web/src/components/threadActionMenu.logic.test.ts
+index 671dac30..2b22fed9 100644
+--- a/apps/web/src/components/threadActionMenu.logic.test.ts
++++ b/apps/web/src/components/threadActionMenu.logic.test.ts
+@@ -12,6 +12,7 @@ const baseState: ThreadActionMenuState = {
+   canOperate: true,
+   branch: null,
+   isPinned: false,
++  isCaptain: false,
+   isSettled: false,
+   autoSettleEnabled: true,
+   isSnoozed: false,
+@@ -49,6 +50,7 @@ describe("buildThreadActionMenuItems", () => {
+             "unsnooze",
+             "rename",
+             "regenerate-title",
++            "make-captain",
+             "auto-settle",
+             "archive",
+             "delete",
+@@ -59,6 +61,7 @@ describe("buildThreadActionMenuItems", () => {
+             "snooze",
+             "rename",
+             "regenerate-title",
++            "make-captain",
+             "auto-settle",
+             "archive",
+             "delete",
+@@ -106,6 +109,7 @@ describe("buildSidebarThreadMenuItems", () => {
+       "pin",
+       "rename",
+       "regenerate-title",
++      "make-captain",
+       "organize",
+       "group",
+       "move-workspace",
+diff --git a/apps/web/src/components/threadActionMenu.logic.ts b/apps/web/src/components/threadActionMenu.logic.ts
+index 67aee61e..231d846f 100644
+--- a/apps/web/src/components/threadActionMenu.logic.ts
++++ b/apps/web/src/components/threadActionMenu.logic.ts
+@@ -23,6 +23,8 @@ export type ThreadActionMenuId =
+   | GroupMenuId
+   | "rename"
+   | "regenerate-title"
++  | "make-captain"
++  | "remove-captain"
+   | "mark-unread"
+   | "organize"
+   | "hand-off"
+@@ -111,6 +113,8 @@ export interface ThreadActionMenuState {
+   readonly isPoppedOut?: boolean;
+   /** False where no inline title editor is rendered, such as sidebar search results. */
+   readonly canRename?: boolean;
++  /** Null where the thread cannot be one, such as a subagent or side chat. */
++  readonly isCaptain: boolean | null;
+   readonly grouped?: boolean;
+   /** The groups this thread can join. */
+   readonly groups?: ReadonlyArray<ThreadGroup>;
+@@ -251,6 +255,18 @@ export function buildGroupMenuItems(
+   ];
+ }
+ 
++function captainMenuItem(
++  isCaptain: boolean | null,
++  resolve: MessageResolver,
++): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
++  if (isCaptain === null) return [];
++  return [
++    isCaptain
++      ? { id: "remove-captain", label: resolve(msg("Stop being a captain")), icon: "ship-wheel" }
++      : { id: "make-captain", label: resolve(msg("Make captain")), icon: "ship-wheel" },
++  ];
++}
++
+ /** Thread actions whose keyboard shortcut runs the same action on the open thread. */
+ export const THREAD_ACTION_SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
+   popout: "thread.popout",
+@@ -481,6 +497,7 @@ export function buildSidebarThreadMenuItems(
+             },
+           ]
+         : []),
++      ...captainMenuItem(state.isCaptain, resolve).map(({ icon: _icon, ...item }) => item),
+       ...submenuOrSingle(
+         {
+           id: "organize",
+@@ -622,6 +639,7 @@ export function buildThreadActionMenuItems(
+           },
+         ]
+       : []),
++    ...captainMenuItem(state.isCaptain, resolve),
+     ...(state.hasCompletedRun && !state.isRunning
+       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
+       : []),
+diff --git a/apps/web/src/contextMenuFallback.ts b/apps/web/src/contextMenuFallback.ts
+index d2a11d3d..5c39aed8 100644
+--- a/apps/web/src/contextMenuFallback.ts
++++ b/apps/web/src/contextMenuFallback.ts
+@@ -76,6 +76,18 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
+     },
+     { tag: "path", attrs: { d: "m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10" } },
+   ],
++  "ship-wheel": [
++    { tag: "circle", attrs: { cx: "12", cy: "12", r: "8" } },
++    { tag: "path", attrs: { d: "M12 2v7.5" } },
++    { tag: "path", attrs: { d: "m19 5-5.23 5.23" } },
++    { tag: "path", attrs: { d: "M22 12h-7.5" } },
++    { tag: "path", attrs: { d: "m19 19-5.23-5.23" } },
++    { tag: "path", attrs: { d: "M12 14.5V22" } },
++    { tag: "path", attrs: { d: "M10.23 13.77 5 19" } },
++    { tag: "path", attrs: { d: "M9.5 12H2" } },
++    { tag: "path", attrs: { d: "M10.23 10.23 5 5" } },
++    { tag: "circle", attrs: { cx: "12", cy: "12", r: "2.5" } },
++  ],
+   "message-square": [
+     {
+       tag: "path",
+diff --git a/apps/web/src/hooks/useThreadActionMenu.test.ts b/apps/web/src/hooks/useThreadActionMenu.test.ts
+index a728b167..6f1c84f5 100644
+--- a/apps/web/src/hooks/useThreadActionMenu.test.ts
++++ b/apps/web/src/hooks/useThreadActionMenu.test.ts
+@@ -42,6 +42,9 @@ vi.mock("gt-react", async (importOriginal) => {
+ vi.mock("../components/customSnoozeDialogStore", () => ({
+   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
+ }));
++vi.mock("../components/captains/useCaptainActions", () => ({
++  useCaptainActions: () => ({ makeCaptain: vi.fn(), removeCaptain: vi.fn() }),
++}));
+ vi.mock("../components/ThreadGroupDialog", () => ({
+   joinableGroups: () => [],
+   openThreadGroupDialog: vi.fn(),
+@@ -74,6 +77,7 @@ vi.mock("../state/entities", () => ({
+     lineage: { relationshipToParent: null },
+     runtime: null,
+     latestRun: state.latestRun,
++    source: {},
+   }),
+   readProjects: () => [{ id: "project", environmentId: "secondary" }],
+ }));
+diff --git a/apps/web/src/hooks/useThreadActionMenu.ts b/apps/web/src/hooks/useThreadActionMenu.ts
+index 96743021..e31df6be 100644
+--- a/apps/web/src/hooks/useThreadActionMenu.ts
++++ b/apps/web/src/hooks/useThreadActionMenu.ts
+@@ -6,6 +6,8 @@ import {
+ } from "../components/ThreadGroupDialog";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
++import { captainSeedOf } from "@t3tools/client-runtime/state/captains";
++import { useCaptainActions } from "../components/captains/useCaptainActions";
+ import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
+ import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
+ import {
+@@ -17,6 +19,7 @@ import {
+ import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+ import {
+   AuthOrchestrationOperateScope,
++  isListedThreadLineage,
+   type ScopedThreadRef,
+   type ThreadId,
+   type ContextMenuSource,
+@@ -107,6 +110,7 @@ export function useThreadActionMenu(input: {
+     turnThreadIntoProject,
+   } = useThreadActions();
+   const setThreadGroups = useSetThreadGroups();
++  const { makeCaptain, removeCaptain } = useCaptainActions();
+   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
+     reportFailure: false,
+   });
+@@ -137,11 +141,17 @@ export function useThreadActionMenu(input: {
+     if (!thread) return null;
+     const now = new Date();
+     const configLoaded = readEnvironmentServerConfigLoaded(threadRef.environmentId);
++    const isCaptain = isListedThreadLineage(thread.lineage) ? captainSeedOf(thread) !== null : null;
++    const isSettled = thread.settledOverride === "settled";
++    const isPinned = thread.pinnedAt != null;
++    const isSnoozed = effectiveSnoozed(thread, { now: now.toISOString() });
+     const supports = {
+-      settlement: configLoaded,
+-      autoSettleOptOut: readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
+-      snooze: configLoaded,
+-      pinning: configLoaded,
++      // A captain has a place of its own, so a shelf only offers its way out.
++      settlement: configLoaded && (!isCaptain || isSettled),
++      autoSettleOptOut:
++        !isCaptain && readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
++      snooze: configLoaded && (!isCaptain || isSnoozed),
++      pinning: configLoaded && (!isCaptain || isPinned),
+       titleRegeneration: configLoaded,
+     };
+     const isRegeneratingTitle = thread.titleRegeneration != null;
+@@ -158,12 +168,13 @@ export function useThreadActionMenu(input: {
+         canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
+         isPoppedOut: wasPoppedOut,
+         canRename: onStartRename !== undefined,
++        isCaptain,
+         ...(groups ? { grouped: !!thread.group, groups } : {}),
+         branch: thread.branch ?? null,
+-        isPinned: thread.pinnedAt != null,
+-        isSettled: supports.settlement && thread.settledOverride === "settled",
++        isPinned,
++        isSettled: supports.settlement && isSettled,
+         autoSettleEnabled: thread.autoSettleDisabledAt == null,
+-        isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
++        isSnoozed: supports.snooze && isSnoozed,
+         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
+         isRegeneratingTitle,
+         isRunning: !threadRuntimeCanArchive(thread.runtime),
+@@ -173,7 +184,10 @@ export function useThreadActionMenu(input: {
+         canShareWithGuest,
+         canMoveWorkspace: canMoveThreadWorkspace(thread),
+         canContinueElsewhere:
+-          threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
++          // A captain's notes stay on its machine, and the move would drop its tag.
++          !isCaptain &&
++          threadCanStartHandoff(thread.handoff) &&
++          readCanMoveThreads(threadRef.environmentId),
+         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+         ...(shortcutLabel ? { shortcutLabel } : {}),
+       },
+@@ -330,6 +344,12 @@ export function useThreadActionMenu(input: {
+           if (toast) toastManager.add(toast);
+           return;
+         }
++        case "make-captain":
++          await makeCaptain(thread);
++          return;
++        case "remove-captain":
++          await removeCaptain(thread);
++          return;
+         case "mark-unread":
+           markThreadUnread(threadRef);
+           return;
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index f328a845..dfc0ebd9 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -8754,6 +8754,8 @@
+   "8b6b79702f5776bd": "Thread umbenennen",
+   "3c857a9759c68dc6": "Wird neu erzeugt…",
+   "a63790d180d14271": "Titel neu erzeugen",
++  "cc358ff68bdfc60d": "Nicht mehr Captain sein",
++  "3e61ceb07573a517": "Zum Captain machen",
+   "9d28d58651b90271": "Als ungelesen markieren",
+   "37217296b2d03faf": "In ein Projekt verschieben…",
+   "73b1134b02efda15": "Auf einem anderen Rechner fortsetzen…",
+@@ -9516,6 +9518,11 @@
+   "984c25ffcae69300": "Backend hinzufügen",
+   "08570ee0982df89d": "Wird gekoppelt...",
+   "3bbae7c96b6cbfc3": "App öffnen",
++  "75caf74f220a8d5c": "Projekt auswählen",
++  "6be686af91c8fd42": "Wie du arbeiten möchtest und was er allein entscheiden darf",
++  "519b94f0da851987": "Neuer Captain",
++  "d5e7b1076a859d1a": "Ein langlebiger Thread, der Notizen zu einem Projekt führt und Arbeit an Subagenten übergibt.",
++  "4fc78d99202bb9e5": "Neues Gesicht",
+   "b2df1f5aabfaddb7": "Zur Nachricht hinzufügen",
+   "27418c5d14b935cf": "Verwende Buchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben oder Unterstrich.",
+   "706af922fb7e59d9": "Diese Nachricht hat bereits einen Schlüssel mit diesem Namen.",
+@@ -20420,6 +20427,25 @@
+   "2c7c50c2fa083703": "Alte rotierte Logs löschen",
+   "9b4cb2120752a649": "Inaktive rotierte Log-Dateien nach so vielen Tagen löschen. Aktuelle Logs bleiben erhalten.",
+   "80d58a3fd4e4212a": "Projekt",
++  "5b2ce8a5baca51ff": "Anweisungen (optional)",
++  "bba1e3a22505b87f": "Wird gestartet…",
++  "cc8eadba3a6653d3": "Captain erstellen",
++  "7336ac8ac70ffe26": [
++    [
++      "count",
++      "plural",
++      { "one": [["count"], " Worker braucht dich"], "other": [["count"], " Worker brauchen dich"] }
++    ]
++  ],
++  "3ab9f6b3df7ff8f8": [
++    [
++      "count",
++      "plural",
++      { "one": [["count"], " Worker läuft"], "other": [["count"], " Worker laufen"] }
++    ]
++  ],
++  "061d981874f802d7": "Captains",
++  "b90bc007cc9181f5": "Neuer Captain",
+   "de770505be25f1ff": "Ordner",
+   "ada7b9a4d96959d2": "Thread",
+   "3c0300c97b7abfeb": [
+@@ -21727,6 +21753,14 @@
+   "f2c2d92538d121a6": "Fehlgeschlagen",
+   "615d2fdc0a93bb24": "Aufgeweckt",
+   "3289313a9cc92802": "Fertig",
++  "a18028279286010a": "Captains",
++  "dac30bba7ced33b3": "Thread konnte nicht zum Captain gemacht werden",
++  "996841ea591e8b9e": "Der Captain kann weiterhin automatisch erledigt werden",
++  "2278a8f865524619": "Für dieses Projekt ist kein Modell verfügbar",
++  "b9c8164754f9d19a": "Richte in den Einstellungen einen Anbieter ein und versuche es erneut.",
++  "8535ea09c3b29ae8": "Captain konnte nicht gestartet werden",
++  "2220122313813a5b": "Der Captain hat seine Anweisungen nicht erhalten",
++  "4489da91a7fda2ed": "Captain konnte nicht entfernt werden",
+   "915c92ecde05b381": "Ausstehend",
+   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 203c5b50..127458b4 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -8545,6 +8545,8 @@
+   "8b6b79702f5776bd": "Rename thread",
+   "3c857a9759c68dc6": "Regenerating…",
+   "a63790d180d14271": "Regenerate title",
++  "cc358ff68bdfc60d": "Stop being a captain",
++  "3e61ceb07573a517": "Make captain",
+   "9d28d58651b90271": "Mark unread",
+   "37217296b2d03faf": "Move to project…",
+   "73b1134b02efda15": "Continue on another machine…",
+@@ -9279,6 +9281,11 @@
+   "984c25ffcae69300": "Add backend",
+   "08570ee0982df89d": "Pairing...",
+   "3bbae7c96b6cbfc3": "Open app",
++  "75caf74f220a8d5c": "Pick a project",
++  "6be686af91c8fd42": "How you like things done, and what it may decide alone",
++  "519b94f0da851987": "New captain",
++  "d5e7b1076a859d1a": "A long-lived thread that keeps notes for a project and hands work to subagents.",
++  "4fc78d99202bb9e5": "New face",
+   "b2df1f5aabfaddb7": "Add to message",
+   "27418c5d14b935cf": "Use letters, digits and underscores, starting with a letter or underscore.",
+   "706af922fb7e59d9": "This message already has a key with that name.",
+@@ -20115,6 +20122,25 @@
+   "2c7c50c2fa083703": "Delete old rotated logs",
+   "9b4cb2120752a649": "Delete inactive rotated log files after this many days. Current logs are kept.",
+   "80d58a3fd4e4212a": "Project",
++  "5b2ce8a5baca51ff": "Instructions (optional)",
++  "bba1e3a22505b87f": "Starting…",
++  "cc8eadba3a6653d3": "Create captain",
++  "7336ac8ac70ffe26": [
++    [
++      "count",
++      "plural",
++      { "one": [["count"], " worker needs you"], "other": [["count"], " workers need you"] }
++    ]
++  ],
++  "3ab9f6b3df7ff8f8": [
++    [
++      "count",
++      "plural",
++      { "one": [["count"], " worker running"], "other": [["count"], " workers running"] }
++    ]
++  ],
++  "061d981874f802d7": "Captains",
++  "b90bc007cc9181f5": "New captain",
+   "de770505be25f1ff": "Folder",
+   "ada7b9a4d96959d2": "Thread",
+   "3c0300c97b7abfeb": [
+@@ -21369,6 +21395,14 @@
+   "f2c2d92538d121a6": "Failed",
+   "615d2fdc0a93bb24": "Woke",
+   "3289313a9cc92802": "Done",
++  "a18028279286010a": "Captains",
++  "dac30bba7ced33b3": "Could not make this thread a captain",
++  "996841ea591e8b9e": "The captain can still settle on its own",
++  "2278a8f865524619": "No model is available for this project",
++  "b9c8164754f9d19a": "Set up a provider in Settings, then try again.",
++  "8535ea09c3b29ae8": "Could not start the captain",
++  "2220122313813a5b": "The captain did not get its charter",
++  "4489da91a7fda2ed": "Could not remove the captain",
+   "915c92ecde05b381": "Pending",
+   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index c6fa0239..f7050dad 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -8695,6 +8695,8 @@
+   "8b6b79702f5776bd": "Cambiar nombre del hilo",
+   "3c857a9759c68dc6": "Regenerando…",
+   "a63790d180d14271": "Regenerar título",
++  "cc358ff68bdfc60d": "Dejar de ser capitán",
++  "3e61ceb07573a517": "Convertir en capitán",
+   "9d28d58651b90271": "Marcar como no leído",
+   "37217296b2d03faf": "Mover a un proyecto…",
+   "73b1134b02efda15": "Continuar en otra máquina…",
+@@ -9422,6 +9424,11 @@
+   "984c25ffcae69300": "Añadir backend",
+   "08570ee0982df89d": "Emparejando...",
+   "3bbae7c96b6cbfc3": "Abrir app",
++  "75caf74f220a8d5c": "Elige un proyecto",
++  "6be686af91c8fd42": "Cómo te gusta que se hagan las cosas y qué puede decidir por su cuenta",
++  "519b94f0da851987": "Nuevo capitán",
++  "d5e7b1076a859d1a": "Un hilo de larga duración que guarda notas de un proyecto y delega trabajo en subagentes.",
++  "4fc78d99202bb9e5": "Nueva cara",
+   "b2df1f5aabfaddb7": "Añadir al mensaje",
+   "27418c5d14b935cf": "Usa letras, dígitos y guiones bajos, empezando por una letra o un guion bajo.",
+   "706af922fb7e59d9": "Este mensaje ya tiene una clave con ese nombre.",
+@@ -20342,6 +20349,31 @@
+   "2c7c50c2fa083703": "Eliminar registros rotados antiguos",
+   "9b4cb2120752a649": "Elimina los archivos de registro rotados inactivos tras este número de días. Se conservan los registros actuales.",
+   "80d58a3fd4e4212a": "Proyecto",
++  "5b2ce8a5baca51ff": "Instrucciones (opcional)",
++  "bba1e3a22505b87f": "Iniciando…",
++  "cc8eadba3a6653d3": "Crear capitán",
++  "7336ac8ac70ffe26": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " trabajador te necesita"],
++        "other": [["count"], " trabajadores te necesitan"]
++      }
++    ]
++  ],
++  "3ab9f6b3df7ff8f8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " trabajador en ejecución"],
++        "other": [["count"], " trabajadores en ejecución"]
++      }
++    ]
++  ],
++  "061d981874f802d7": "Capitanes",
++  "b90bc007cc9181f5": "Nuevo capitán",
+   "de770505be25f1ff": "Carpeta",
+   "ada7b9a4d96959d2": "Hilo",
+   "3c0300c97b7abfeb": [
+@@ -21633,6 +21665,14 @@
+   "f2c2d92538d121a6": "Falló",
+   "615d2fdc0a93bb24": "Reactivado",
+   "3289313a9cc92802": "Hecho",
++  "a18028279286010a": "Capitanes",
++  "dac30bba7ced33b3": "No se pudo convertir este hilo en capitán",
++  "996841ea591e8b9e": "El capitán aún puede resolverse automáticamente",
++  "2278a8f865524619": "No hay ningún modelo disponible para este proyecto",
++  "b9c8164754f9d19a": "Configura un proveedor en Ajustes e inténtalo de nuevo.",
++  "8535ea09c3b29ae8": "No se pudo iniciar el capitán",
++  "2220122313813a5b": "El capitán no recibió sus instrucciones",
++  "4489da91a7fda2ed": "No se pudo quitar el capitán",
+   "915c92ecde05b381": "Pendiente",
+   "231c9f85d96ddef0": ["Incidencia ", ["key"], ": ", ["title"], ", ", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 77d19678..08d9bf2b 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -8742,6 +8742,8 @@
+   "8b6b79702f5776bd": "Renommer le fil",
+   "3c857a9759c68dc6": "Régénération…",
+   "a63790d180d14271": "Régénérer le titre",
++  "cc358ff68bdfc60d": "Ne plus être capitaine",
++  "3e61ceb07573a517": "Nommer capitaine",
+   "9d28d58651b90271": "Marquer comme non lu",
+   "37217296b2d03faf": "Déplacer vers un projet…",
+   "73b1134b02efda15": "Continuer sur une autre machine…",
+@@ -9484,6 +9486,11 @@
+   "984c25ffcae69300": "Ajouter le backend",
+   "08570ee0982df89d": "Appairage...",
+   "3bbae7c96b6cbfc3": "Ouvrir l’app",
++  "75caf74f220a8d5c": "Choisir un projet",
++  "6be686af91c8fd42": "Votre façon de travailler et ce qu’il peut décider seul",
++  "519b94f0da851987": "Nouveau capitaine",
++  "d5e7b1076a859d1a": "Un fil durable qui garde des notes sur un projet et confie le travail à des sous-agents.",
++  "4fc78d99202bb9e5": "Nouveau visage",
+   "b2df1f5aabfaddb7": "Ajouter au message",
+   "27418c5d14b935cf": "Utilisez des lettres, des chiffres et des tirets bas, en commençant par une lettre ou un tiret bas.",
+   "706af922fb7e59d9": "Ce message contient déjà une clé portant ce nom.",
+@@ -20446,6 +20453,28 @@
+   "2c7c50c2fa083703": "Supprimer les anciens journaux archivés",
+   "9b4cb2120752a649": "Supprime les fichiers journaux archivés inactifs après ce nombre de jours. Les journaux actuels sont conservés.",
+   "80d58a3fd4e4212a": "Projet",
++  "5b2ce8a5baca51ff": "Instructions (facultatif)",
++  "bba1e3a22505b87f": "Démarrage…",
++  "cc8eadba3a6653d3": "Créer le capitaine",
++  "7336ac8ac70ffe26": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " agent a besoin de vous"],
++        "other": [["count"], " agents ont besoin de vous"]
++      }
++    ]
++  ],
++  "3ab9f6b3df7ff8f8": [
++    [
++      "count",
++      "plural",
++      { "one": [["count"], " agent en cours"], "other": [["count"], " agents en cours"] }
++    ]
++  ],
++  "061d981874f802d7": "Capitaines",
++  "b90bc007cc9181f5": "Nouveau capitaine",
+   "de770505be25f1ff": "Dossier",
+   "ada7b9a4d96959d2": "Fil",
+   "3c0300c97b7abfeb": [
+@@ -21754,6 +21783,14 @@
+   "f2c2d92538d121a6": "Échec",
+   "615d2fdc0a93bb24": "Réveillé",
+   "3289313a9cc92802": "Terminé",
++  "a18028279286010a": "Capitaines",
++  "dac30bba7ced33b3": "Impossible de nommer ce fil capitaine",
++  "996841ea591e8b9e": "Le capitaine peut encore être clos automatiquement",
++  "2278a8f865524619": "Aucun modèle n’est disponible pour ce projet",
++  "b9c8164754f9d19a": "Configurez un fournisseur dans les paramètres, puis réessayez.",
++  "8535ea09c3b29ae8": "Impossible de démarrer le capitaine",
++  "2220122313813a5b": "Le capitaine n’a pas reçu ses consignes",
++  "4489da91a7fda2ed": "Impossible de retirer le capitaine",
+   "915c92ecde05b381": "En attente",
+   "231c9f85d96ddef0": ["Ticket ", ["key"], " : ", ["title"], ", ", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index 4887879a..dfeb91e6 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -8218,6 +8218,8 @@
+   "8b6b79702f5776bd": "スレッドの名前を変更",
+   "3c857a9759c68dc6": "再生成しています…",
+   "a63790d180d14271": "タイトルを再生成",
++  "cc358ff68bdfc60d": "キャプテンを解除",
++  "3e61ceb07573a517": "キャプテンにする",
+   "9d28d58651b90271": "未読にする",
+   "37217296b2d03faf": "プロジェクトに移動…",
+   "73b1134b02efda15": "別のマシンで続ける…",
+@@ -8932,6 +8934,11 @@
+   "984c25ffcae69300": "バックエンドを追加",
+   "08570ee0982df89d": "ペアリングしています...",
+   "3bbae7c96b6cbfc3": "アプリを開く",
++  "75caf74f220a8d5c": "プロジェクトを選択",
++  "6be686af91c8fd42": "進め方の好みと、任せてよい判断",
++  "519b94f0da851987": "新しいキャプテン",
++  "d5e7b1076a859d1a": "プロジェクトのメモを残し、作業をサブエージェントに任せる長期スレッドです。",
++  "4fc78d99202bb9e5": "顔を変更",
+   "b2df1f5aabfaddb7": "メッセージに追加",
+   "27418c5d14b935cf": "英字、数字、アンダースコアを使い、英字またはアンダースコアで始めてください。",
+   "706af922fb7e59d9": "このメッセージには同じ名前のキーがすでにあります。",
+@@ -19443,6 +19450,13 @@
+   "2c7c50c2fa083703": "古いローテーション済みログを削除",
+   "9b4cb2120752a649": "使われていないローテーション済みのログファイルを、この日数が経過したら削除します。現在のログは保持されます。",
+   "80d58a3fd4e4212a": "プロジェクト",
++  "5b2ce8a5baca51ff": "指示（任意）",
++  "bba1e3a22505b87f": "開始中…",
++  "cc8eadba3a6653d3": "キャプテンを作成",
++  "7336ac8ac70ffe26": [["count", "plural", { "other": [["count"], " 件のワーカーが対応待ち"] }]],
++  "3ab9f6b3df7ff8f8": [["count", "plural", { "other": [["count"], " 件のワーカーが実行中"] }]],
++  "061d981874f802d7": "キャプテン",
++  "b90bc007cc9181f5": "新しいキャプテン",
+   "de770505be25f1ff": "フォルダー",
+   "ada7b9a4d96959d2": "スレッド",
+   "3c0300c97b7abfeb": [
+@@ -20727,6 +20741,14 @@
+   "f2c2d92538d121a6": "失敗",
+   "615d2fdc0a93bb24": "再開",
+   "3289313a9cc92802": "完了",
++  "a18028279286010a": "キャプテン",
++  "dac30bba7ced33b3": "このスレッドをキャプテンにできませんでした",
++  "996841ea591e8b9e": "キャプテンは引き続き自動で対応済みになることがあります",
++  "2278a8f865524619": "このプロジェクトで使えるモデルがありません",
++  "b9c8164754f9d19a": "設定でプロバイダーを設定してから、もう一度お試しください。",
++  "8535ea09c3b29ae8": "キャプテンを開始できませんでした",
++  "2220122313813a5b": "キャプテンに指示書が届きませんでした",
++  "4489da91a7fda2ed": "キャプテンを解除できませんでした",
+   "915c92ecde05b381": "保留中",
+   "231c9f85d96ddef0": ["課題 ", ["key"], ": ", ["title"], "、", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index d5d3d4aa..877457d8 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -8117,6 +8117,8 @@
+   "8b6b79702f5776bd": "스레드 이름 바꾸기",
+   "3c857a9759c68dc6": "다시 생성하는 중…",
+   "a63790d180d14271": "제목 다시 생성",
++  "cc358ff68bdfc60d": "캡틴 해제",
++  "3e61ceb07573a517": "캡틴으로 지정",
+   "9d28d58651b90271": "읽지 않음으로 표시",
+   "37217296b2d03faf": "프로젝트로 이동…",
+   "73b1134b02efda15": "다른 머신에서 계속…",
+@@ -8822,6 +8824,11 @@
+   "984c25ffcae69300": "백엔드 추가",
+   "08570ee0982df89d": "페어링하는 중...",
+   "3bbae7c96b6cbfc3": "앱 열기",
++  "75caf74f220a8d5c": "프로젝트 선택",
++  "6be686af91c8fd42": "선호하는 작업 방식과 스스로 결정해도 되는 일",
++  "519b94f0da851987": "새 캡틴",
++  "d5e7b1076a859d1a": "프로젝트 메모를 관리하고 작업을 서브에이전트에게 맡기는 장기 스레드입니다.",
++  "4fc78d99202bb9e5": "새 얼굴",
+   "b2df1f5aabfaddb7": "메시지에 추가",
+   "27418c5d14b935cf": "영문자, 숫자, 밑줄을 사용하고 영문자나 밑줄로 시작하세요.",
+   "706af922fb7e59d9": "이 메시지에 같은 이름의 키가 이미 있습니다.",
+@@ -19316,6 +19323,15 @@
+   "2c7c50c2fa083703": "오래된 순환 로그 삭제",
+   "9b4cb2120752a649": "비활성 순환 로그 파일을 이 일수가 지나면 삭제합니다. 현재 로그는 유지됩니다.",
+   "80d58a3fd4e4212a": "프로젝트",
++  "5b2ce8a5baca51ff": "지침(선택 사항)",
++  "bba1e3a22505b87f": "시작하는 중…",
++  "cc8eadba3a6653d3": "캡틴 만들기",
++  "7336ac8ac70ffe26": [
++    ["count", "plural", { "other": [["count"], "개 워커가 응답을 기다리는 중"] }]
++  ],
++  "3ab9f6b3df7ff8f8": [["count", "plural", { "other": [["count"], "개 워커 실행 중"] }]],
++  "061d981874f802d7": "캡틴",
++  "b90bc007cc9181f5": "새 캡틴",
+   "de770505be25f1ff": "폴더",
+   "ada7b9a4d96959d2": "스레드",
+   "3c0300c97b7abfeb": [
+@@ -20567,6 +20583,14 @@
+   "f2c2d92538d121a6": "실패",
+   "615d2fdc0a93bb24": "깨어남",
+   "3289313a9cc92802": "완료",
++  "a18028279286010a": "캡틴",
++  "dac30bba7ced33b3": "이 스레드를 캡틴으로 지정하지 못했습니다",
++  "996841ea591e8b9e": "캡틴이 여전히 자동으로 정리될 수 있습니다",
++  "2278a8f865524619": "이 프로젝트에서 사용할 수 있는 모델이 없습니다",
++  "b9c8164754f9d19a": "설정에서 제공자를 설정한 후 다시 시도하세요.",
++  "8535ea09c3b29ae8": "캡틴을 시작하지 못했습니다",
++  "2220122313813a5b": "캡틴에게 지침이 전달되지 않았습니다",
++  "4489da91a7fda2ed": "캡틴을 해제하지 못했습니다",
+   "915c92ecde05b381": "대기 중",
+   "231c9f85d96ddef0": ["이슈 ", ["key"], ": ", ["title"], ", ", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index a8bd844d..be180ce8 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -9619,6 +9619,8 @@
+   "8b6b79702f5776bd": "Zmień nazwę wątku",
+   "3c857a9759c68dc6": "Ponowne generowanie…",
+   "a63790d180d14271": "Wygeneruj ponownie tytuł",
++  "cc358ff68bdfc60d": "Przestań być kapitanem",
++  "3e61ceb07573a517": "Mianuj kapitanem",
+   "9d28d58651b90271": "Oznacz jako nieprzeczytane",
+   "37217296b2d03faf": "Przenieś do projektu…",
+   "73b1134b02efda15": "Kontynuuj na innym komputerze…",
+@@ -10402,6 +10404,11 @@
+   "984c25ffcae69300": "Dodaj backend",
+   "08570ee0982df89d": "Parowanie...",
+   "3bbae7c96b6cbfc3": "Otwórz aplikację",
++  "75caf74f220a8d5c": "Wybierz projekt",
++  "6be686af91c8fd42": "Jak lubisz pracować i o czym może decydować samodzielnie",
++  "519b94f0da851987": "Nowy kapitan",
++  "d5e7b1076a859d1a": "Długotrwały wątek, który prowadzi notatki o projekcie i przekazuje pracę subagentom.",
++  "4fc78d99202bb9e5": "Nowa twarz",
+   "b2df1f5aabfaddb7": "Dodaj do wiadomości",
+   "27418c5d14b935cf": "Użyj liter, cyfr i podkreśleń, zaczynając od litery lub podkreślenia.",
+   "706af922fb7e59d9": "Ta wiadomość ma już klucz o tej nazwie.",
+@@ -21866,6 +21873,35 @@
+   "2c7c50c2fa083703": "Usuwaj stare rotowane logi",
+   "9b4cb2120752a649": "Usuwaj nieaktywne rotowane pliki logów po tylu dniach. Bieżące logi są zachowywane.",
+   "80d58a3fd4e4212a": "Projekt",
++  "5b2ce8a5baca51ff": "Instrukcje (opcjonalnie)",
++  "bba1e3a22505b87f": "Uruchamianie…",
++  "cc8eadba3a6653d3": "Utwórz kapitana",
++  "7336ac8ac70ffe26": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " agent czeka na ciebie"],
++        "few": [["count"], " agenty czekają na ciebie"],
++        "many": [["count"], " agentów czeka na ciebie"],
++        "other": [["count"], " agenta czeka na ciebie"]
++      }
++    ]
++  ],
++  "3ab9f6b3df7ff8f8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " agent działa"],
++        "few": [["count"], " agenty działają"],
++        "many": [["count"], " agentów działa"],
++        "other": [["count"], " agenta działa"]
++      }
++    ]
++  ],
++  "061d981874f802d7": "Kapitanowie",
++  "b90bc007cc9181f5": "Nowy kapitan",
+   "de770505be25f1ff": "Folder",
+   "ada7b9a4d96959d2": "Wątek",
+   "3c0300c97b7abfeb": [
+@@ -23258,6 +23294,14 @@
+   "f2c2d92538d121a6": "Niepowodzenie",
+   "615d2fdc0a93bb24": "Obudzony",
+   "3289313a9cc92802": "Gotowe",
++  "a18028279286010a": "Kapitanowie",
++  "dac30bba7ced33b3": "Nie udało się mianować tego wątku kapitanem",
++  "996841ea591e8b9e": "Kapitan nadal może zostać automatycznie dokończony",
++  "2278a8f865524619": "Brak modelu dostępnego dla tego projektu",
++  "b9c8164754f9d19a": "Skonfiguruj dostawcę w ustawieniach i spróbuj ponownie.",
++  "8535ea09c3b29ae8": "Nie udało się uruchomić kapitana",
++  "2220122313813a5b": "Kapitan nie otrzymał swoich zasad",
++  "4489da91a7fda2ed": "Nie udało się usunąć roli kapitana",
+   "915c92ecde05b381": "Oczekujące",
+   "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index ce6fd065..d77e6336 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -8723,6 +8723,8 @@
+   "8b6b79702f5776bd": "Renomear thread",
+   "3c857a9759c68dc6": "Gerando novamente…",
+   "a63790d180d14271": "Gerar título novamente",
++  "cc358ff68bdfc60d": "Deixar de ser capitão",
++  "3e61ceb07573a517": "Tornar capitão",
+   "9d28d58651b90271": "Marcar como não lida",
+   "37217296b2d03faf": "Mover para projeto…",
+   "73b1134b02efda15": "Continuar em outra máquina…",
+@@ -9462,6 +9464,11 @@
+   "984c25ffcae69300": "Adicionar backend",
+   "08570ee0982df89d": "Pareando...",
+   "3bbae7c96b6cbfc3": "Abrir app",
++  "75caf74f220a8d5c": "Escolha um projeto",
++  "6be686af91c8fd42": "Como você gosta que as coisas sejam feitas e o que ele pode decidir sozinho",
++  "519b94f0da851987": "Novo capitão",
++  "d5e7b1076a859d1a": "Uma thread de longa duração que guarda notas de um projeto e passa o trabalho a subagentes.",
++  "4fc78d99202bb9e5": "Novo rosto",
+   "b2df1f5aabfaddb7": "Adicionar à mensagem",
+   "27418c5d14b935cf": "Use letras, dígitos e sublinhados, começando com uma letra ou sublinhado.",
+   "706af922fb7e59d9": "Esta mensagem já tem uma chave com esse nome.",
+@@ -20376,6 +20383,28 @@
+   "2c7c50c2fa083703": "Excluir logs rotacionados antigos",
+   "9b4cb2120752a649": "Exclui os arquivos de log rotacionados inativos após esta quantidade de dias. Os logs atuais são mantidos.",
+   "80d58a3fd4e4212a": "Projeto",
++  "5b2ce8a5baca51ff": "Instruções (opcional)",
++  "bba1e3a22505b87f": "Iniciando…",
++  "cc8eadba3a6653d3": "Criar capitão",
++  "7336ac8ac70ffe26": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " agente precisa de você"],
++        "other": [["count"], " agentes precisam de você"]
++      }
++    ]
++  ],
++  "3ab9f6b3df7ff8f8": [
++    [
++      "count",
++      "plural",
++      { "one": [["count"], " agente em execução"], "other": [["count"], " agentes em execução"] }
++    ]
++  ],
++  "061d981874f802d7": "Capitães",
++  "b90bc007cc9181f5": "Novo capitão",
+   "de770505be25f1ff": "Pasta",
+   "ada7b9a4d96959d2": "Thread",
+   "3c0300c97b7abfeb": [
+@@ -21662,6 +21691,14 @@
+   "f2c2d92538d121a6": "Falhou",
+   "615d2fdc0a93bb24": "Despertou",
+   "3289313a9cc92802": "Pronta",
++  "a18028279286010a": "Capitães",
++  "dac30bba7ced33b3": "Não foi possível tornar esta thread capitã",
++  "996841ea591e8b9e": "O capitão ainda pode ser concluído automaticamente",
++  "2278a8f865524619": "Nenhum modelo está disponível para este projeto",
++  "b9c8164754f9d19a": "Configure um provedor nas configurações e tente novamente.",
++  "8535ea09c3b29ae8": "Não foi possível iniciar o capitão",
++  "2220122313813a5b": "O capitão não recebeu as instruções",
++  "4489da91a7fda2ed": "Não foi possível remover o capitão",
+   "915c92ecde05b381": "Pendente",
+   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index 4d9a499f..3b0ae726 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -9544,6 +9544,8 @@
+   "8b6b79702f5776bd": "Переименовать тред",
+   "3c857a9759c68dc6": "Генерация…",
+   "a63790d180d14271": "Сгенерировать название заново",
++  "cc358ff68bdfc60d": "Снять роль капитана",
++  "3e61ceb07573a517": "Сделать капитаном",
+   "9d28d58651b90271": "Отметить непрочитанным",
+   "37217296b2d03faf": "Переместить в проект…",
+   "73b1134b02efda15": "Продолжить на другой машине…",
+@@ -10319,6 +10321,11 @@
+   "984c25ffcae69300": "Добавить бэкенд",
+   "08570ee0982df89d": "Сопряжение...",
+   "3bbae7c96b6cbfc3": "Открыть приложение",
++  "75caf74f220a8d5c": "Выберите проект",
++  "6be686af91c8fd42": "Как вы любите работать и что он может решать сам",
++  "519b94f0da851987": "Новый капитан",
++  "d5e7b1076a859d1a": "Долгоживущий тред, который ведёт заметки о проекте и передаёт работу субагентам.",
++  "4fc78d99202bb9e5": "Новое лицо",
+   "b2df1f5aabfaddb7": "Добавить в сообщение",
+   "27418c5d14b935cf": "Используйте буквы, цифры и подчёркивания; имя должно начинаться с буквы или подчёркивания.",
+   "706af922fb7e59d9": "В этом сообщении уже есть ключ с таким именем.",
+@@ -21680,6 +21687,35 @@
+   "2c7c50c2fa083703": "Удалять старые ротированные логи",
+   "9b4cb2120752a649": "Удалять неактивные ротированные файлы логов через указанное число дней. Текущие логи сохраняются.",
+   "80d58a3fd4e4212a": "Проект",
++  "5b2ce8a5baca51ff": "Инструкции (необязательно)",
++  "bba1e3a22505b87f": "Запуск…",
++  "cc8eadba3a6653d3": "Создать капитана",
++  "7336ac8ac70ffe26": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " агент ждёт вас"],
++        "few": [["count"], " агента ждут вас"],
++        "many": [["count"], " агентов ждут вас"],
++        "other": [["count"], " агента ждут вас"]
++      }
++    ]
++  ],
++  "3ab9f6b3df7ff8f8": [
++    [
++      "count",
++      "plural",
++      {
++        "one": [["count"], " агент работает"],
++        "few": [["count"], " агента работают"],
++        "many": [["count"], " агентов работают"],
++        "other": [["count"], " агента работают"]
++      }
++    ]
++  ],
++  "061d981874f802d7": "Капитаны",
++  "b90bc007cc9181f5": "Новый капитан",
+   "de770505be25f1ff": "Папка",
+   "ada7b9a4d96959d2": "Тред",
+   "3c0300c97b7abfeb": [
+@@ -23073,6 +23109,14 @@
+   "f2c2d92538d121a6": "Ошибка",
+   "615d2fdc0a93bb24": "Проснулся",
+   "3289313a9cc92802": "Готово",
++  "a18028279286010a": "Капитаны",
++  "dac30bba7ced33b3": "Не удалось сделать этот тред капитаном",
++  "996841ea591e8b9e": "Капитан всё ещё может быть разобран автоматически",
++  "2278a8f865524619": "Для этого проекта нет доступной модели",
++  "b9c8164754f9d19a": "Настройте провайдера в настройках и повторите попытку.",
++  "8535ea09c3b29ae8": "Не удалось запустить капитана",
++  "2220122313813a5b": "Капитан не получил свои правила",
++  "4489da91a7fda2ed": "Не удалось снять роль капитана",
+   "915c92ecde05b381": "Ожидает",
+   "231c9f85d96ddef0": ["Задача ", ["key"], ": ", ["title"], ", ", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index 07ca14b3..dde6c558 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -8641,6 +8641,8 @@
+   "8b6b79702f5776bd": "Byt namn på tråd",
+   "3c857a9759c68dc6": "Genererar om…",
+   "a63790d180d14271": "Generera om titel",
++  "cc358ff68bdfc60d": "Sluta vara kapten",
++  "3e61ceb07573a517": "Gör till kapten",
+   "9d28d58651b90271": "Markera som oläst",
+   "37217296b2d03faf": "Flytta till projekt…",
+   "73b1134b02efda15": "Fortsätt på en annan dator…",
+@@ -9378,6 +9380,11 @@
+   "984c25ffcae69300": "Lägg till backend",
+   "08570ee0982df89d": "Parkopplar...",
+   "3bbae7c96b6cbfc3": "Öppna app",
++  "75caf74f220a8d5c": "Välj ett projekt",
++  "6be686af91c8fd42": "Hur du vill ha saker gjorda och vad den får bestämma själv",
++  "519b94f0da851987": "Ny kapten",
++  "d5e7b1076a859d1a": "En långlivad tråd som för anteckningar om ett projekt och lämnar över arbete till subagenter.",
++  "4fc78d99202bb9e5": "Nytt ansikte",
+   "b2df1f5aabfaddb7": "Lägg till i meddelandet",
+   "27418c5d14b935cf": "Använd bokstäver, siffror och understreck, och börja med en bokstav eller ett understreck.",
+   "706af922fb7e59d9": "Det här meddelandet har redan en nyckel med det namnet.",
+@@ -20236,6 +20243,25 @@
+   "2c7c50c2fa083703": "Ta bort gamla roterade loggar",
+   "9b4cb2120752a649": "Ta bort inaktiva roterade loggfiler efter så här många dagar. Aktuella loggar behålls.",
+   "80d58a3fd4e4212a": "Projekt",
++  "5b2ce8a5baca51ff": "Instruktioner (valfritt)",
++  "bba1e3a22505b87f": "Startar…",
++  "cc8eadba3a6653d3": "Skapa kapten",
++  "7336ac8ac70ffe26": [
++    [
++      "count",
++      "plural",
++      { "one": [["count"], " agent behöver dig"], "other": [["count"], " agenter behöver dig"] }
++    ]
++  ],
++  "3ab9f6b3df7ff8f8": [
++    [
++      "count",
++      "plural",
++      { "one": [["count"], " agent körs"], "other": [["count"], " agenter körs"] }
++    ]
++  ],
++  "061d981874f802d7": "Kaptener",
++  "b90bc007cc9181f5": "Ny kapten",
+   "de770505be25f1ff": "Mapp",
+   "ada7b9a4d96959d2": "Tråd",
+   "3c0300c97b7abfeb": [
+@@ -21525,6 +21551,14 @@
+   "f2c2d92538d121a6": "Misslyckades",
+   "615d2fdc0a93bb24": "Väckt",
+   "3289313a9cc92802": "Klar",
++  "a18028279286010a": "Kaptener",
++  "dac30bba7ced33b3": "Det gick inte att göra tråden till kapten",
++  "996841ea591e8b9e": "Kaptenen kan fortfarande markeras som klar automatiskt",
++  "2278a8f865524619": "Ingen modell är tillgänglig för projektet",
++  "b9c8164754f9d19a": "Konfigurera en leverantör i inställningarna och försök igen.",
++  "8535ea09c3b29ae8": "Det gick inte att starta kaptenen",
++  "2220122313813a5b": "Kaptenen fick inte sina instruktioner",
++  "4489da91a7fda2ed": "Det gick inte att ta bort kaptenen",
+   "915c92ecde05b381": "Väntar",
+   "231c9f85d96ddef0": ["Ärende ", ["key"], ": ", ["title"], ", ", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 434e3ae8..3326a72b 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -7938,6 +7938,8 @@
+   "8b6b79702f5776bd": "重命名会话",
+   "3c857a9759c68dc6": "正在重新生成…",
+   "a63790d180d14271": "重新生成标题",
++  "cc358ff68bdfc60d": "取消队长身份",
++  "3e61ceb07573a517": "设为队长",
+   "9d28d58651b90271": "标为未读",
+   "37217296b2d03faf": "移至项目…",
+   "73b1134b02efda15": "在另一台机器上继续…",
+@@ -8618,6 +8620,11 @@
+   "984c25ffcae69300": "添加后端",
+   "08570ee0982df89d": "正在配对…",
+   "3bbae7c96b6cbfc3": "打开应用",
++  "75caf74f220a8d5c": "选择项目",
++  "6be686af91c8fd42": "你的做事偏好，以及它可以自行决定的事项",
++  "519b94f0da851987": "新建队长",
++  "d5e7b1076a859d1a": "一个长期会话，负责记录项目笔记并将工作交给子智能体。",
++  "4fc78d99202bb9e5": "换个头像",
+   "b2df1f5aabfaddb7": "添加到消息",
+   "27418c5d14b935cf": "请使用字母、数字和下划线，并以字母或下划线开头。",
+   "706af922fb7e59d9": "此消息中已有同名的密钥。",
+@@ -19013,6 +19020,13 @@
+   "2c7c50c2fa083703": "删除旧轮转日志",
+   "9b4cb2120752a649": "删除超过设定天数且不再写入的轮转日志文件。保留当前日志。",
+   "80d58a3fd4e4212a": "项目",
++  "5b2ce8a5baca51ff": "说明（可选）",
++  "bba1e3a22505b87f": "正在启动…",
++  "cc8eadba3a6653d3": "创建队长",
++  "7336ac8ac70ffe26": [["count", "plural", { "other": [["count"], " 个智能体需要你处理"] }]],
++  "3ab9f6b3df7ff8f8": [["count", "plural", { "other": [["count"], " 个智能体运行中"] }]],
++  "061d981874f802d7": "队长",
++  "b90bc007cc9181f5": "新建队长",
+   "de770505be25f1ff": "文件夹",
+   "ada7b9a4d96959d2": "会话",
+   "3c0300c97b7abfeb": [
+@@ -20207,6 +20221,14 @@
+   "f2c2d92538d121a6": "失败",
+   "615d2fdc0a93bb24": "已唤醒",
+   "3289313a9cc92802": "完成",
++  "a18028279286010a": "队长",
++  "dac30bba7ced33b3": "无法将此会话设为队长",
++  "996841ea591e8b9e": "队长仍可能被自动标记为搞定",
++  "2278a8f865524619": "此项目没有可用模型",
++  "b9c8164754f9d19a": "请在设置中配置提供商，然后重试。",
++  "8535ea09c3b29ae8": "无法启动队长",
++  "2220122313813a5b": "队长未收到其职责说明",
++  "4489da91a7fda2ed": "无法取消队长身份",
+   "915c92ecde05b381": "待同步",
+   "231c9f85d96ddef0": ["议题 ", ["key"], "：", ["title"], "，", ["state"]],
+   "aa39617918698ec0": [
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index d449b388..c773099e 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -19,7 +19,11 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
+ import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
+ import { AppSidebarLayout } from "../components/AppSidebarLayout";
+ import { CommandPalette } from "../components/CommandPalette";
+-import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
++import {
++  CaptainDialogHost,
++  CustomSnoozeDialogHost,
++  UseInAnotherAppDialogHost,
++} from "../components/LazyRootDialogs";
+ import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
+ import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
+ import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
+@@ -215,6 +219,7 @@ function RootRouteBranch() {
+       <ConfirmDialogHost />
+       <WorktreeLayoutApprovalDialogHost />
+       <CustomSnoozeDialogHost />
++      <CaptainDialogHost />
+       <ThreadGroupDialogHost />
+       <GuestShareDialogHost />
+       <ThreadHandoffDialogHost />
+diff --git a/packages/client-runtime/package.json b/packages/client-runtime/package.json
+index 7a968b27..965642c7 100644
+--- a/packages/client-runtime/package.json
++++ b/packages/client-runtime/package.json
+@@ -584,6 +584,10 @@
+       "types": "./src/threadGroupEditor.ts",
+       "default": "./src/threadGroupEditor.ts"
+     },
++    "./state/captains": {
++      "types": "./src/state/captains.ts",
++      "default": "./src/state/captains.ts"
++    },
+     "./state/thread-groups": {
+       "types": "./src/state/threadGroups.ts",
+       "default": "./src/state/threadGroups.ts"
+diff --git a/packages/client-runtime/src/operations/commands.ts b/packages/client-runtime/src/operations/commands.ts
+index 01c39441..942596bd 100644
+--- a/packages/client-runtime/src/operations/commands.ts
++++ b/packages/client-runtime/src/operations/commands.ts
+@@ -185,6 +185,11 @@ export interface SetThreadGroupInput extends ThreadCommandInput {
+   readonly expectedGroup?: ThreadGroup | null;
+ }
+ 
++export interface SetThreadTagInput extends ThreadCommandInput {
++  readonly tag: string;
++  readonly tagged: boolean;
++}
++
+ interface StartThreadBootstrap {
+   readonly createThread?: {
+     readonly projectId: ProjectId;
+@@ -907,6 +912,18 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
+   });
+ });
+ 
++export const setThreadTag = Effect.fn("EnvironmentCommands.setThreadTag")(function* (
++  input: SetThreadTagInput,
++) {
++  return yield* dispatch({
++    type: "thread.tag.set",
++    commandId: yield* allocateCommandId(input),
++    threadId: input.threadId,
++    tag: input.tag,
++    tagged: input.tagged,
++  });
++});
++
+ // Servers without native resume dispatch command.text verbatim; newer ones clear
+ // it when manualContinuationOfRunId is set.
+ const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
+diff --git a/packages/client-runtime/src/state/threadCommands.ts b/packages/client-runtime/src/state/threadCommands.ts
+index c8d40005..c3421d04 100644
+--- a/packages/client-runtime/src/state/threadCommands.ts
++++ b/packages/client-runtime/src/state/threadCommands.ts
+@@ -52,6 +52,7 @@ import {
+   setThreadInteractionMode,
+   setThreadRuntimeMode,
+   setThreadGroup,
++  setThreadTag,
+   setThreadToolOverrides,
+   pinThread,
+   reorderPinnedThread,
+@@ -290,6 +291,7 @@ export function createThreadEnvironmentAtoms<R, E>(
+     linkIssue: threadCommand("link-issue", linkThreadIssue),
+     unlinkIssue: threadCommand("unlink-issue", unlinkThreadIssue),
+     setGroup: threadCommand("set-group", setThreadGroup),
++    setTag: threadCommand("set-tag", setThreadTag),
+     setRuntimeMode: threadCommand("set-runtime-mode", setThreadRuntimeMode),
+     setInteractionMode: threadCommand("set-interaction-mode", setThreadInteractionMode),
+     setToolOverrides: threadCommand("set-tool-overrides", setThreadToolOverrides),
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index bab2380a..9e2f4e68 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -1376,6 +1376,12 @@ importers:
+       '@daypicker/react':
+         specifier: ^10.0.1
+         version: 10.0.1(@types/react@19.3.0)(react@19.3.0)
++      '@dicebear/core':
++        specifier: ^9.4.3
++        version: 9.4.3
++      '@dicebear/micah':
++        specifier: ^9.4.3
++        version: 9.4.3(@dicebear/core@9.4.3)
+       '@dnd-kit/core':
+         specifier: ^6.3.1
+         version: 6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+@@ -3292,8 +3298,8 @@ packages:
+       '@modelcontextprotocol/sdk': ^1.29.0
+       zod: ^4.0.0
+ 
+-  '@anthropic-ai/sdk@0.93.0':
+-    resolution: {integrity: sha512-q9vaSZQVFx6B/gPxetGYfLXSJD5v0sOmh0OpZDq7yCrTSA+Rscvrtyol7JJTW40wEpQB4U1B4JXzxQitbQ3CAA==}
++  '@anthropic-ai/sdk@0.129.0':
++    resolution: {integrity: sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw==}
+     hasBin: true
+     peerDependencies:
+       zod: ^3.25.0 || ^4.0.0
+@@ -3301,8 +3307,8 @@ packages:
+       zod:
+         optional: true
+ 
+-  '@anthropic-ai/sdk@0.129.0':
+-    resolution: {integrity: sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw==}
++  '@anthropic-ai/sdk@0.93.0':
++    resolution: {integrity: sha512-q9vaSZQVFx6B/gPxetGYfLXSJD5v0sOmh0OpZDq7yCrTSA+Rscvrtyol7JJTW40wEpQB4U1B4JXzxQitbQ3CAA==}
+     hasBin: true
+     peerDependencies:
+       zod: ^3.25.0 || ^4.0.0
+@@ -4432,6 +4438,16 @@ packages:
+       '@types/react':
+         optional: true
+ 
++  '@dicebear/core@9.4.3':
++    resolution: {integrity: sha512-9ITrQI57k3p5hKuU8HZJ1d0kPdrmTKEJDOdlKQ8CpaChbtmnD1R+dtWmNz5IesYThXM8F64pJ0ZvJ2rsY8Hciw==}
++    engines: {node: '>=18.0.0'}
++
++  '@dicebear/micah@9.4.3':
++    resolution: {integrity: sha512-+76eH3Scu8jfiSbhGjK3OBWeTK+qiuKxrlZFimevaIUzNe6UjqEeaiBUg9R7LPAx3CNIXJOLhuzkHPEkOSnXtg==}
++    engines: {node: '>=18.0.0'}
++    peerDependencies:
++      '@dicebear/core': ^9.0.0
++
+   '@dimforge/rapier3d-compat@0.12.0':
+     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
+ 
+@@ -15927,16 +15943,16 @@ snapshots:
+       '@modelcontextprotocol/sdk': 1.32.2(supports-color@8.1.1)(zod@4.6.7)
+       zod: 4.6.7
+ 
+-  '@anthropic-ai/sdk@0.93.0(zod@4.6.7)':
++  '@anthropic-ai/sdk@0.129.0(zod@4.6.7)':
+     dependencies:
+       json-schema-to-ts: 3.1.1
++      standardwebhooks: 1.0.0
+     optionalDependencies:
+       zod: 4.6.7
+ 
+-  '@anthropic-ai/sdk@0.129.0(zod@4.6.7)':
++  '@anthropic-ai/sdk@0.93.0(zod@4.6.7)':
+     dependencies:
+       json-schema-to-ts: 3.1.1
+-      standardwebhooks: 1.0.0
+     optionalDependencies:
+       zod: 4.6.7
+ 
+@@ -17244,6 +17260,14 @@ snapshots:
+     optionalDependencies:
+       '@types/react': 19.3.0
+ 
++  '@dicebear/core@9.4.3':
++    dependencies:
++      '@types/json-schema': 7.0.15
++
++  '@dicebear/micah@9.4.3(@dicebear/core@9.4.3)':
++    dependencies:
++      '@dicebear/core': 9.4.3
++
+   '@dimforge/rapier3d-compat@0.12.0': {}
+ 
+   '@distilled.cloud/acme@1.0.0-rc.23(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))':
